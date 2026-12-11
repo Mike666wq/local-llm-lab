@@ -1,0 +1,37 @@
+# model weights - never commit these (31 GB)
+*.gguf
+*.gguf_file
+*.bin
+*.imatrix
+Golden-Qwen4-8GB/
+
+# compiled engine
+SlenderEngine/
+build/
+
+# logs
+*.log
+slender_srv*.log
+proxy_capture.log
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# benchmark output
+bench*.json
+*_resp.json
+*_out.json
+out.json
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# editor
+.vscode/
+.idea/
+*.swp

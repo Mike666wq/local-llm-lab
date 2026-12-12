@@ -209,3 +209,44 @@
 - [ ] 工具调用步骤带 `tool_choice: "required"`
 - [ ] 选对模型：`group/locl-qwen4`（本地）而不是 `auto/qwen4-35b-a3b`（云端）
 - [ ] 跑一遍 `agent_stress_test.py` 确认全绿
+
+---
+
+## 重要发现：thinking 问题的真相（2026-12-12 补充）
+
+### 现象
+Agent 请求中 `content: null`，所有 token 都在 `reasoning_content` 里。
+
+### 根因
+**不是 thinking 没关掉，而是 max_tokens 太小。**
+
+Qwen4 的 thinking 是模型内建行为。当 `max_tokens=32` 时：
+- 模型开始 think → 预算用完了 → content 为空
+- 客户端看到 `content: null`，以为 thinking 没关
+
+当 `max_tokens=512` 时：
+- 模型 think 12 chars → 直接回答 "391" → content 正常
+- 总共只用 15 tokens
+
+### 正确做法
+
+| 场景 | max_tokens | enable_thinking |
+|---|---|---|
+| Agent 工具调用 | **>= 1024**（推荐 4096） | false（省 token） |
+| 简单问答 | >= 256 | 随意 |
+| 长文生成 | >= 8192 | 随意 |
+
+**核心原则：max_tokens 必须给够，让模型有空间 think + answer。**
+
+### 不需要做的事
+- ~~注入 proxy~~ （过度工程）
+- ~~改引擎源码~~ （回滚了）
+- ~~magpie 配置~~ （它不管这个）
+- ~~system prompt 关 thinking~~ （template 层面控制不了模型行为）
+
+### 唯一需要做的事
+确保客户端（Alma / agent framework）发请求时：
+1. `max_tokens >= 1024`（agent 场景）
+2. 可选带 `enable_thinking: false`（减少无效 think tokens）
+3. 处理响应时**同时读 content 和 reasoning_content**，不要只看 content
+

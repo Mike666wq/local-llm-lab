@@ -1,4 +1,15 @@
-# 在 8 GB 显存上跑 35B 模型：一次架构剖析
+# local-llm-lab
+
+本地大模型部署与调优实验套件。
+
+当前聚焦：**Golden Qwen4-35B-A3B**（8 GB VRAM 上的 35B MoE）。
+后续新模型的调优成果会陆续加入本仓库，按模型分目录或分文档组织。
+
+---
+
+## 当前模型：Golden Qwen4-35B-A3B
+
+> 在 8 GB 显存上跑 35B 模型：一次架构剖析
 
 > 不是"怎么装"的教程，而是**为什么这能成立**。
 
@@ -340,14 +351,25 @@ scripts/slender_server.bat      # Windows
 
 ## 文档
 
+### Golden Qwen4-35B-A3B（当前）
+
 | 文件 | 内容 |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | 架构深入：每个子系统的实现细节 |
 | [docs/tuning.md](docs/tuning.md) | 调参手册：参数之间的权衡关系 |
+| [docs/agent-tuning.md](docs/agent-tuning.md) | Agent 工作流调优（工具调用、超时、thinking） |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | 13 个具体故障及解法 |
 | [docs/benchmarking.md](docs/benchmarking.md) | 测试方法与完整数据 |
 | [docs/setup.md](docs/setup.md) | 从零安装的完整步骤 |
 | [bench/results.md](bench/results.md) | 每一次实测的原始记录 |
+
+### 未来模型（规划中）
+
+新模型的调优将以独立文档或子目录形式加入，例如：
+- `docs/models/<model-name>.md` — 该模型的专属调优记录
+- `bench/<model-name>/` — 该模型的基准数据
+
+通用工具（压测脚本、启动器模板）保持共享，按模型适配参数即可。
 
 ---
 

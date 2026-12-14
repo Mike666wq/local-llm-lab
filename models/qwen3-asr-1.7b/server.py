@@ -1,13 +1,19 @@
+from collections import Counter
+import os
 from pathlib import Path
-import subprocess
+from tempfile import TemporaryDirectory
 from threading import Lock
 
-import numpy as np
 import torch
 import uvicorn
-from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
+from starlette.concurrency import run_in_threadpool
+from starlette.formparsers import MultiPartException, MultiPartParser
 from transformers import AutoProcessor, Qwen3ASRForConditionalGeneration
+from transformers.models.qwen3_asr.processing_qwen3_asr import _parse_single_output, resolve_language
+
+from audio import MAX_BYTES, MAX_SECONDS, RATE, chunks, decode, subtitles
 
 DATA = Path(__file__).resolve().parents[3] / 'Qwen3-ASR-1.7B'
 WEIGHTS = DATA / 'weights'
@@ -38,7 +44,8 @@ engine.eval()
 
 @app.get('/health')
 def health():
-    return {'status': 'ok', 'model': MODEL, 'device': 'cpu', 'dtype': 'float32'}
+    return {'status': 'ok', 'model': MODEL, 'device': 'cpu', 'dtype': 'float32',
+            'busy': lock.locked(), 'max_bytes': MAX_BYTES, 'max_seconds': MAX_SECONDS}
 
 
 @app.get('/v1/models')
@@ -51,41 +58,114 @@ def recognize(samples, language, prompt):
     messages = [{'role': 'system', 'content': prompt},
                 {'role': 'user', 'content': [{'type': 'audio'}]}]
     text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    if language and language != 'auto':
-        lang = {'zh': 'Chinese', 'en': 'English', 'ja': 'Japanese', 'yue': 'Cantonese'}.get(language, language)
-        if not lang.isalpha():
-            raise HTTPException(400, 'Invalid language')
-        text += f'language {lang}<asr_text>'
-    inputs = processor(text=[text], audio=[samples], audio_kwargs={'pad_to_multiple_of': 16000}, return_tensors='pt')
-    tokens = engine.generate(**inputs, max_new_tokens=512, do_sample=False)
-    output = processor.decode(tokens[0, inputs.input_ids.shape[1]:], skip_special_tokens=True)
-    return processor.extract_transcription(output)
+    if language:
+        text += f'language {language}<asr_text>'
+    inputs = processor(text=[text], audio=[samples], audio_kwargs={'pad_to_multiple_of': RATE}, return_tensors='pt')
+    tokens = engine.generate(**inputs, max_new_tokens=1024, do_sample=False)
+    generated = tokens[0, inputs.input_ids.shape[1]:]
+    eos = engine.generation_config.eos_token_id
+    if len(generated) == 1024 and generated[-1].item() not in (eos if isinstance(eos, list) else [eos]):
+        raise HTTPException(422, 'Generation limit reached, transcription incomplete')
+    return _parse_single_output(processor.decode(generated, skip_special_tokens=True))
+
+
+def convert(source, form):
+    if form.get('model', MODEL).lower() not in ALIASES:
+        raise HTTPException(404, 'Unknown model')
+    fmt = form.get('response_format', 'json')
+    if fmt not in ('json', 'text', 'verbose_json', 'srt', 'vtt'):
+        raise HTTPException(400, 'Unsupported response_format')
+    lang = form.get('language', '').strip()
+    try:
+        language = resolve_language(lang) if lang.lower() not in ('', 'auto') else None
+    except ValueError:
+        raise HTTPException(400, 'Invalid language')
+    pcm = source.with_suffix('.pcm')
+    total = decode(source, pcm)
+    segments = []
+    languages = Counter()
+    for start, end, samples in chunks(pcm, total):
+        result = recognize(samples, language, form.get('prompt', ''))
+        text = result['transcription'].strip()
+        if text:
+            detected = language or result['language'] or 'unknown'
+            languages[detected] += end - start
+            segments.append(dict(id=len(segments), start=start / RATE, end=end / RATE,
+                                 text=text, language=detected))
+    if fmt in ('srt', 'vtt'):
+        mime = 'text/vtt' if fmt == 'vtt' else 'application/x-subrip; charset=utf-8'
+        return PlainTextResponse(subtitles(segments, fmt), media_type=mime)
+    text = '\n'.join(part['text'] for part in segments)
+    if fmt == 'text':
+        return PlainTextResponse(text)
+    if fmt == 'json':
+        return {'text': text}
+    return dict(task='transcribe', language=language or max(languages, key=languages.get, default='unknown'),
+                duration=total / RATE, text=text, segments=segments, timestamp_granularity='segment')
+
+
+class UploadParser(MultiPartParser):
+    # Starlette 0.38.6 queues writes asynchronously. Give FFmpeg a seekable file.
+    complete = False
+    size = 0
+
+    def __init__(self, request, target):
+        self.target = target
+        super().__init__(request.headers, self.limited_body(request), max_files=1, max_fields=16)
+
+    async def limited_body(self, request):
+        received = 0
+        async for block in request.stream():
+            received += len(block)
+            if received > MAX_BYTES + 65536:
+                raise HTTPException(413, 'Request too large')
+            yield block
+            if received - self.size > 65536:
+                raise HTTPException(413, 'Multipart metadata too large')
+
+    def on_headers_finished(self):
+        super().on_headers_finished()
+        upload = self._current_part.file
+        if upload:
+            upload.file.close()
+            if self._current_part.field_name != 'file':
+                raise MultiPartException('Expected file field')
+            upload.file = self.target
+
+    def on_part_data(self, data, start, end):
+        if self._current_part.file:
+            self.size += end - start
+            if self.size > MAX_BYTES:
+                raise HTTPException(413, 'Maximum file size is 512 MiB')
+        elif len(self._current_part.data) + end - start > 8192:
+            raise MultiPartException('Form field too large')
+        super().on_part_data(data, start, end)
+
+    def on_end(self):
+        self.complete = True
 
 
 @app.post('/v1/audio/transcriptions')
-def transcribe(file: UploadFile, model: str = Form(MODEL), language: str = Form(''),
-               prompt: str = Form(''), response_format: str = Form('json')):
-    if model.lower() not in ALIASES:
-        raise HTTPException(404, 'Unknown model')
-    if response_format not in ('json', 'text'):
-        raise HTTPException(400, 'Use json or text')
-    data = file.file.read(25 * 1024**2 + 1)
-    if len(data) > 25 * 1024**2:
-        raise HTTPException(413, 'Maximum upload size is 25 MiB')
+async def transcribe(request: Request):
+    if not lock.acquire(blocking=False):
+        raise HTTPException(429, 'ASR busy', headers={'Retry-After': '30'})
     try:
-        pcm = subprocess.run(['ffmpeg', '-v', 'error', '-protocol_whitelist', 'pipe',
-                              '-i', 'pipe:0', '-t', '31', '-ac', '1', '-ar', '16000',
-                              '-f', 'f32le', 'pipe:1'], input=data, capture_output=True,
-                             check=True, timeout=20).stdout
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        raise HTTPException(400, 'Cannot decode audio')
-    samples = np.frombuffer(pcm, dtype='<f4').copy()
-    if not samples.size or samples.size > 30 * 16000:
-        raise HTTPException(400, 'Provide a nonempty clip up to 30 seconds')
-    with lock:
-        text = recognize(samples, language, prompt)
-    return PlainTextResponse(text) if response_format == 'text' else {'text': text}
+        if request.headers.get('content-type', '').split(';')[0].lower() != 'multipart/form-data':
+            raise HTTPException(400, 'Expected multipart/form-data')
+        with TemporaryDirectory(dir=DATA, prefix='request-') as directory:
+            source = Path(directory) / 'upload'
+            with source.open('w+b') as target:
+                parser = UploadParser(request, target)
+                try:
+                    form = await parser.parse()
+                except (MultiPartException, ValueError) as exc:
+                    raise HTTPException(400, 'Invalid multipart data') from exc
+                if not parser.complete or not parser.size:
+                    raise HTTPException(400, 'Missing or empty audio')
+            return await run_in_threadpool(convert, source, form)
+    finally:
+        lock.release()
 
 
 if __name__ == '__main__':
-    uvicorn.run(app, host='127.0.0.1', port=18081)
+    uvicorn.run(app, host=os.getenv('ASR_BIND') or '0.0.0.0', port=18081)

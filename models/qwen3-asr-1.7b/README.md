@@ -17,4 +17,16 @@ python .\verify.py
 curl.exe -F "file=@..\..\..\Qwen3-ASR-1.7B\asr_zh.wav" -F "model=qwen3-asr-1.7b" http://127.0.0.1:18081/v1/audio/transcriptions
 ```
 
-服务只监听本机回环地址。`GET /health` 可查看运行设备，`GET /v1/models` 返回模型名。转写支持 `json` 或 `text`，可省略 `language` 自动识别。单次最多 25 MiB、30 秒，扩展名由 FFmpeg 自动识别。推理串行执行，使用 CPU FP32 和 8 个线程。`qwen3-asr-1.7b-6bit` 和 `whisper-1` 仅为客户端兼容别名。此服务使用官方 safetensors，未量化。长录音需先分段。
+默认直接监听 `0.0.0.0:18081`，所有可达 IPv4 接口均可访问，无来源限制、鉴权或 TLS。仅在可信网络使用。要改回本机模式，在启动前设置 `$env:ASR_BIND='127.0.0.1'`。`GET /health` 返回运行设备、繁忙状态和上传限制，`GET /v1/models` 返回模型名。模型使用官方 safetensors，CPU FP32，8 线程。`qwen3-asr-1.7b-6bit` 和 `whisper-1` 仅为兼容别名。
+
+## 长录音和字幕
+
+`POST /v1/audio/transcriptions` 使用 multipart 表单。`file` 为录音，`language` 留空自动识别，也可以传 `zh` 或 `en`。`prompt` 可提供术语提示。`response_format` 默认为 `json`，可选 `text`、`verbose_json`、`srt` 或 `vtt`。
+
+```powershell
+curl.exe -F "file=@meeting.m4a" -F "response_format=verbose_json" http://127.0.0.1:18081/v1/audio/transcriptions
+```
+
+每次最多 512 MiB、7200 秒。上传与解码临时文件在数据目录下，预留至少 1 GiB 可用磁盘。FFmpeg 解码为单声道 16 kHz PCM，按最长 30 秒窗口读取，优先在停顿处切分。低于约 −50 dBFS 的安静段可能被忽略，连续语音切分处也可能出现错漏。`verbose_json` 的 `segments` 中 `start` 和 `end` 是相对原录音起点的秒数，精度为片段级。没有逐字对齐或说话人分离。
+
+接口同步返回，长录音需给客户端预留足够超时。一次只接受一个转写任务，忙时返回 429 和 `Retry-After`，超限返回 413。先运行 `python verify.py` 准备样本，再运行 `python verify_recording.py` 检查长录音、字幕及两小时静音边界，结果保存在 `results/recording.json`。

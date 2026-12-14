@@ -10,7 +10,7 @@ python .\verify.py
 
 数据目录为仓库旁的 `Qwen3-Embedding-0.6B`。`weights` 保存权重，`runtime` 保存运行时，`logs` 保存启动日志，`results/verification.json` 保存最近一次通过的测试结果。
 
-服务仅监听 `127.0.0.1:18082`，无 API 密钥。使用 CPU 4 线程、单槽、2048 token 上下文和 last-token pooling。启动时若端口已占用则退出。启动脚本返回后台进程 PID。停止前用 `Get-Process -Id <PID> | Select-Object Path` 核对本服务的可执行文件，再用 `Stop-Process -Id <PID>` 停止该实例。
+服务默认直接监听 `0.0.0.0:18082`，无来源限制和 API 密钥，所有可达 IPv4 接口均可访问。需要仅限本机时，在启动前设置 `$env:EMBEDDING_BIND='127.0.0.1'`。使用 CPU 4 线程、单槽、2048 token 上下文和 last-token pooling。启动时若端口已占用则退出。启动脚本返回后台进程 PID。运行 `./start.ps1 status` 查看监听地址，`./start.ps1 stop` 核对进程路径和权重后停止服务。
 
 ```powershell
 $body = @{model='text-embedding-qwen3-embedding-0.6b'; input=@('北京','上海')} | ConvertTo-Json

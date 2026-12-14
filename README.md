@@ -2,12 +2,21 @@
 
 本地大模型部署与调优实验套件。
 
-当前聚焦：**Golden Qwen4-35B-A3B**（8 GB VRAM 上的 35B MoE）。
-后续新模型的调优成果会陆续加入本仓库，按模型分目录或分文档组织。
+## 模型目录
+
+| 模型与部署说明 | 用途 | 本机数据目录（与仓库平级） |
+| --- | --- | --- |
+| [Golden Qwen4-35B-A3B](docs/setup.md) | 对话与工具调用 | `Golden-Qwen4-8GB/` |
+| [Qwen3-ASR-1.7B](models/qwen3-asr-1.7b/) | 录音转写 | `Qwen3-ASR-1.7B/` |
+| [Qwen3-Embedding-0.6B](models/qwen3-embedding-0.6b/) | 文本向量与检索 | `Qwen3-Embedding-0.6B/` |
+
+本仓库保存部署配置、启动脚本和可重复执行的测试。将权重、运行环境、录音和本机测试结果放在对应的数据目录中。Windows 示例根目录为 `D:\LLM`。Golden 原有的 `scripts/`、`proxy/` 和 `docs/` 路径保持兼容。
+
+两个新服务默认仅在本机回环地址接收请求。跨机接入和按需调度由独立项目 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 负责，当前先独立验证推理。切换已有知识库前，请对比新旧服务的分词、截断、归一化和检索结果。
 
 ---
 
-## 当前模型：Golden Qwen4-35B-A3B
+## Golden Qwen4-35B-A3B
 
 > 在 8 GB 显存上跑 35B 模型：一次架构剖析
 

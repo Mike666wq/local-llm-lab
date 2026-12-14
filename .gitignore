@@ -3,6 +3,16 @@
 *.gguf_file
 *.bin
 *.imatrix
+*.safetensors
+*.onnx
+*.onnx.data
+*.pt
+*.pth
+*.ort
+models/*/weights/
+models/*/runtime/
+models/*/logs/
+models/*/results/
 Golden-Qwen4-8GB/
 
 # compiled engine

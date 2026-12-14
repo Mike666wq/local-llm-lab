@@ -1,0 +1,20 @@
+# Qwen3-Embedding-0.6B Q8_0
+
+在 Windows x64 上从本目录运行以下命令。安装脚本使用 curl.exe 下载魔搭 Qwen 官方 GGUF 和 llama.cpp b13267 CPU 包，并核对两个文件的 SHA-256。验证需要 Python 3.12 或更新版本，仅使用标准库。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start.ps1
+python .\verify.py
+```
+
+数据目录为仓库旁的 `Qwen3-Embedding-0.6B`。`weights` 保存权重，`runtime` 保存运行时，`logs` 保存启动日志，`results/verification.json` 保存最近一次通过的测试结果。
+
+服务仅监听 `127.0.0.1:18082`，无 API 密钥。使用 CPU 4 线程、单槽、2048 token 上下文和 last-token pooling。启动时若端口已占用则退出。启动脚本返回后台进程 PID。停止前用 `Get-Process -Id <PID> | Select-Object Path` 核对本服务的可执行文件，再用 `Stop-Process -Id <PID>` 停止该实例。
+
+```powershell
+$body = @{model='text-embedding-qwen3-embedding-0.6b'; input=@('北京','上海')} | ConvertTo-Json
+Invoke-RestMethod -Uri http://127.0.0.1:18082/v1/embeddings -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json'
+```
+
+验证脚本检查单条和批量结果、索引顺序、1024 维、单位范数、中文问答相似度排序及重复输入一致性。现有知识库切换前仍需对照旧服务验证检索效果。

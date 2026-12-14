@@ -12,7 +12,7 @@
 
 本仓库保存部署配置、启动脚本和可重复执行的测试。将权重、运行环境、录音和本机测试结果放在对应的数据目录中。Windows 示例根目录为 `D:\LLM`。Golden 原有的 `scripts/`、`proxy/` 和 `docs/` 路径保持兼容。
 
-ASR 和向量服务分别直接监听 `0.0.0.0:18081` 和 `0.0.0.0:18082`，所有可达 IPv4 接口均可访问，无来源限制和 API 密钥。仅在可信网络使用。使用 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 按需调度时，由管理器常驻监听这两个端口，不要再单独启动脚本。管理器通过 `ASR_BIND`、`ASR_PORT` 和 llama.cpp 启动参数将推理进程放在回环端口 19081、19082。切换已有知识库前，请对比新旧服务的分词、截断、归一化和检索结果。
+ASR 和向量服务独立启动时分别直接监听 `0.0.0.0:18081` 和 `0.0.0.0:18082`，所有可达 IPv4 接口均可访问，无来源限制和 API 密钥。仅在可信网络使用。使用 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 按需调度时，由管理器常驻监听这两个端口，不要再单独启动脚本。管理器通过 `ASR_BIND`、`ASR_PORT` 和 llama.cpp 启动参数将推理进程放在回环端口 19081、19082；模型权重、日志和测试结果仍保存在各自的数据目录。两个辅助模型可以同时驻留，但与大模型 Golden Qwen4 互斥。切换已有知识库前，请对比新旧服务的分词、截断、归一化和检索结果。
 
 ---
 
@@ -372,13 +372,14 @@ scripts/slender_server.bat      # Windows
 | [docs/setup.md](docs/setup.md) | 从零安装的完整步骤 |
 | [bench/results.md](bench/results.md) | 每一次实测的原始记录 |
 
-### 未来模型（规划中）
+### Qwen3-ASR-1.7B 与 Qwen3-Embedding-0.6B（已部署）
 
-新模型的调优将以独立文档或子目录形式加入，例如：
-- `docs/models/<model-name>.md` — 该模型的专属调优记录
-- `bench/<model-name>/` — 该模型的基准数据
+| 模型 | 文档 | 协议与特性 |
+| --- | --- | --- |
+| [Qwen3-ASR-1.7B](models/qwen3-asr-1.7b/README.md) | 语音转写 | CPU FP32、Transformers；最多 2 小时 / 512 MiB，自动分段，片段级时间戳，SRT/VTT；支持 `ASR_BIND`、`ASR_PORT` |
+| [Qwen3-Embedding-0.6B](models/qwen3-embedding-0.6b/README.md) | 文本向量 | llama.cpp CPU、GGUF Q8_0；2048 上下文，1024 维，单位范数；支持 `EMBEDDING_BIND` |
 
-通用工具（压测脚本、启动器模板）保持共享，按模型适配参数即可。
+两个新模型采用 `models/<模型名>/` 存放脚本、说明与测试的目录约定，权重、runtime、日志和实测报告放在仓库外的同级数据目录。这样方便与原有的 Golden 目录平级管理，也不会把大文件提交到 Git。
 
 ---
 

@@ -275,6 +275,33 @@ pkill -f "python -m server"
 
 ---
 
+---
+
+## 附：语音与向量模型
+
+Qwen3-ASR-1.7B 和 Qwen3-Embedding-0.6B 不占用显卡，按模型目录中的说明单独安装即可，不需要 CUDA 或 SlenderEngine：
+
+```powershell
+Set-Location D:\LLM\local-llm-lab
+
+# 语音转写：Python 3.13、FFmpeg、uv、curl.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File .\models\qwen3-asr-1.7b\install.ps1
+python .\models\qwen3-asr-1.7b\verify.py
+
+# 文本向量：llama.cpp CPU，安装脚本自带 SHA-256 校验
+powershell -NoProfile -ExecutionPolicy Bypass -File .\models\qwen3-embedding-0.6b\install.ps1
+python .\models\qwen3-embedding-0.6b\verify.py
+```
+
+权重、runtime 和日志分别落在仓库旁的 `Qwen3-ASR-1.7B\`、`Qwen3-Embedding-0.6B\` 数据目录，不会进入 Git。如果打算用 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 统一按需调度，安装完成后**不要**长期运行独立服务，交由管理器监听 18081/18082 并在请求时启动 19081/19082 上的推理进程。
+
+| 模型 | 常驻内存 | 说明 |
+| --- | ---: | --- |
+| Qwen3-ASR-1.7B | 约 9 GiB | CPU FP32；单次最长 2 小时、512 MiB |
+| Qwen3-Embedding-0.6B | 约 1 GiB | CPU 4 线程，Q8_0，2048 上下文 |
+
+两者可以同时运行，但都不要和 Golden Qwen4 同时加载：32 GB 内存无法容纳 Golden 与任一辅助模型的组合。
+
 ## 下一步
 
 - 装不上 / 起不来 → [troubleshooting.md](troubleshooting.md)

@@ -168,4 +168,4 @@ async def transcribe(request: Request):
 
 
 if __name__ == '__main__':
-    uvicorn.run(app, host=os.getenv('ASR_BIND') or '0.0.0.0', port=18081)
+    uvicorn.run(app, host=os.getenv('ASR_BIND') or '0.0.0.0', port=int(os.getenv('ASR_PORT', '18081')))

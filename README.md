@@ -9,10 +9,11 @@
 | [Golden Qwen4-35B-A3B](docs/setup.md) | 对话与工具调用 | `Golden-Qwen4-8GB/` |
 | [Qwen3-ASR-1.7B](models/qwen3-asr-1.7b/) | 录音转写 | `Qwen3-ASR-1.7B/` |
 | [Qwen3-Embedding-0.6B](models/qwen3-embedding-0.6b/) | 文本向量与检索 | `Qwen3-Embedding-0.6B/` |
+| [bge-reranker-base](models/bge-reranker-base/) | 本机中文神经重排 | `bge-reranker-base/` |
 
 本仓库保存部署配置、启动脚本和可重复执行的测试。将权重、运行环境、录音和本机测试结果放在对应的数据目录中。Windows 示例根目录为 `D:\LLM`。Golden 原有的 `scripts/`、`proxy/` 和 `docs/` 路径保持兼容。
 
-ASR 和向量服务独立启动时分别直接监听 `0.0.0.0:18081` 和 `0.0.0.0:18082`，所有可达 IPv4 接口均可访问，无来源限制和 API 密钥。仅在可信网络使用。使用 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 按需调度时，由管理器常驻监听这两个端口，不要再单独启动脚本。管理器通过 `ASR_BIND`、`ASR_PORT` 和 llama.cpp 启动参数将推理进程放在回环端口 19081、19082；模型权重、日志和测试结果仍保存在各自的数据目录。两个辅助模型可以同时驻留，但与大模型 Golden Qwen4 互斥。切换已有知识库前，请对比新旧服务的分词、截断、归一化和检索结果。
+ASR 和向量服务独立启动时分别直接监听 `0.0.0.0:18081` 和 `0.0.0.0:18082`，所有可达 IPv4 接口均可访问，无来源限制和 API 密钥。仅在可信网络使用。Reranker 默认只监听回环 `127.0.0.1:18083`，支持独立 Bearer 密钥与来源 IP 允许列表；用于跨机访问时必须配置两者，禁止公网暴露。使用 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 按需调度时，由管理器常驻监听 18081/18082/18083，不要再单独启动脚本。管理器通过 `ASR_BIND`、`ASR_PORT`、`RERANK_HOST`、`RERANK_PORT` 和 llama.cpp 启动参数将推理进程放在回环端口 19081、19082、19083；模型权重、日志和测试结果仍保存在各自的数据目录。辅助模型可以同时驻留，但与大模型 Golden Qwen4 互斥。切换已有知识库前，请对比新旧服务的分词、截断、归一化和检索结果。
 
 ---
 
@@ -372,14 +373,15 @@ scripts/slender_server.bat      # Windows
 | [docs/setup.md](docs/setup.md) | 从零安装的完整步骤 |
 | [bench/results.md](bench/results.md) | 每一次实测的原始记录 |
 
-### Qwen3-ASR-1.7B 与 Qwen3-Embedding-0.6B（已部署）
+### Qwen3-ASR-1.7B、Qwen3-Embedding-0.6B 与 bge-reranker-base（已部署）
 
 | 模型 | 文档 | 协议与特性 |
 | --- | --- | --- |
-| [Qwen3-ASR-1.7B](models/qwen3-asr-1.7b/README.md) | 语音转写 | CPU FP32、Transformers；最多 2 小时 / 512 MiB，自动分段，片段级时间戳，SRT/VTT；支持 `ASR_BIND`、`ASR_PORT` |
+| [Qwen3-ASR-1.7B](models/qwen3-asr-1.7b/README.md) | 语音转写 | Transformers；最多 2 小时 / 512 MiB，自动分段，片段级时间戳，SRT/VTT，自适应二分与提前复读保护；支持 `ASR_BIND`、`ASR_PORT`、`ASR_DEVICE` |
 | [Qwen3-Embedding-0.6B](models/qwen3-embedding-0.6b/README.md) | 文本向量 | llama.cpp CPU、GGUF Q8_0；2048 上下文，1024 维，单位范数；支持 `EMBEDDING_BIND` |
+| [bge-reranker-base](models/bge-reranker-base/README.md) | 中文神经重排 | XLM-RoBERTa，MIT；Open WebUI External Reranker 兼容 `/v1/rerank`，GPU FP16 显存上限与空闲卸载，回环默认 + 可选密钥/来源允许列表 |
 
-两个新模型采用 `models/<模型名>/` 存放脚本、说明与测试的目录约定，权重、runtime、日志和实测报告放在仓库外的同级数据目录。这样方便与原有的 Golden 目录平级管理，也不会把大文件提交到 Git。
+辅助模型采用 `models/<模型名>/` 存放脚本、说明与测试的目录约定，权重、runtime、日志和实测报告放在仓库外的同级数据目录。这样方便与原有的 Golden 目录平级管理，也不会把大文件提交到 Git。
 
 ---
 

@@ -293,7 +293,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\models\qwen3-embedding-0.6
 python .\models\qwen3-embedding-0.6b\verify.py
 ```
 
-权重、runtime 和日志分别落在仓库旁的 `Qwen3-ASR-1.7B\`、`Qwen3-Embedding-0.6B\` 数据目录，不会进入 Git。如果打算用 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 统一按需调度，安装完成后**不要**长期运行独立服务，交由管理器监听 18081/18082 并在请求时启动 19081/19082 上的推理进程。
+权重、runtime 和日志分别落在仓库旁的 `Qwen3-ASR-1.7B\`、`Qwen3-Embedding-0.6B\` 数据目录，不会进入 Git。如果打算用 [mcp_llm](https://github.com/Mike666wq/mcp_llm) 统一按需调度，安装完成后**不要**长期运行独立服务，交由管理器监听 18081/18082/18083 并在请求时启动 19081/19082/19083 上的推理进程。Reranker 的独立部署、运行参数与 Open WebUI `/v1/rerank` 接入见 `models/bge-reranker-base/README.md`。
 
 | 模型 | 常驻内存 | 说明 |
 | --- | ---: | --- |

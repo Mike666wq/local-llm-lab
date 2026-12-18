@@ -22,6 +22,7 @@
 
 - `documents` 支持字符串或含 `text`/`content`/`document` 的对象；`relevance_score` 为 sigmoid 归一化分数（0–1）。
 - `GET /health`、`GET /v1/models` 查询状态与模型名，不加载权重。
+- `POST /load`、`POST /unload` 为管理器/运维控制接口（与推理共用访问校验与密钥）：显式加载或卸载权重；卸载后释放显存并保留轻量进程以加速下次加载，空闲策略仍由调度器控制。
 - 限制：最多 128 文档、2 MB 请求体、512 token 截断、batch 16。
 
 ## 安装与运行

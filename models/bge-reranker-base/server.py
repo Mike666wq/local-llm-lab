@@ -199,6 +199,7 @@ class ModelManager:
         return {
             'status': 'ok',
             'model': MODEL_ID,
+            'control_api': 1,
             'loaded': self.model is not None,
             'busy': self.lock.locked(),
             'device': 'cuda' if self.device.type == 'cuda' else 'cpu',
@@ -217,6 +218,17 @@ class ModelManager:
                 self._unload_locked()
             finally:
                 self.lock.release()
+
+    def load(self):
+        with self.lock:
+            self._load_locked()
+            self.last_used = time.monotonic()
+            return self.status()
+
+    def unload(self):
+        with self.lock:
+            self._unload_locked()
+            return self.status()
 
     def score(self, query, documents):
         with self.lock:
@@ -278,6 +290,18 @@ def _parse_document(item, position):
 def health(request: Request):
     _check_access(request)
     return manager.status()
+
+
+@app.post('/load')
+def load_model(request: Request):
+    _check_access(request)
+    return manager.load()
+
+
+@app.post('/unload')
+def unload_model(request: Request):
+    _check_access(request)
+    return manager.unload()
 
 
 @app.get('/v1/models')

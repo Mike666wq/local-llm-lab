@@ -124,17 +124,22 @@ def _generate_window(samples, language, prompt, hard=False):
     max_new_tokens = adaptive_max_new_tokens(len(samples), hard=hard)
     stopper = _EarlyRepetitionStopping(inputs.input_ids.shape[1])
     stopping_criteria = StoppingCriteriaList([stopper])
+    gen_kwargs = {
+        'max_new_tokens': max_new_tokens,
+        'do_sample': False,
+        'stopping_criteria': stopping_criteria,
+    }
+    if hard:
+        gen_kwargs['repetition_penalty'] = 1.15
     if DEVICE.type == 'cuda':
         for key in list(inputs.keys()):
             value = inputs[key]
             if isinstance(value, torch.Tensor) and value.is_floating_point():
                 inputs[key] = value.to(device=DEVICE, dtype=DTYPE)
         with torch.autocast(device_type='cuda', dtype=DTYPE):
-            tokens = engine.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False,
-                                     stopping_criteria=stopping_criteria)
+            tokens = engine.generate(**inputs, **gen_kwargs)
     else:
-        tokens = engine.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False,
-                                 stopping_criteria=stopping_criteria)
+        tokens = engine.generate(**inputs, **gen_kwargs)
     generated = tokens[0, inputs.input_ids.shape[1]:]
     token_count = len(generated)
     if stopper.triggered:
@@ -174,7 +179,8 @@ def convert(source, form):
         raise HTTPException(400, 'Invalid language')
     request_started = time.monotonic()
     deadline = request_started + REQUEST_BUDGET_SECONDS
-    stats = {'windows': 0, 'ok': 0, 'abnormal': 0, 'presplit': 0}
+    stats = {'windows': 0, 'ok': 0, 'abnormal': 0, 'presplit': 0, 'skipped': 0}
+    skipped_samples = 0
     state = {'limit_seen': False}
     status = 'ok'
     try:
@@ -209,6 +215,21 @@ def convert(source, form):
                 )
             return result, reason
 
+        def on_skip(s, e, reason):
+            nonlocal skipped_samples
+            stats['skipped'] += 1
+            skipped_samples += e - s
+            print(
+                f'ASR window skipped: {s / RATE:.2f}-{e / RATE:.2f}s ({(e - s) / RATE:.2f}s) reason={reason}',
+                flush=True,
+            )
+            max_skip = max(int(30 * RATE), int(total * 0.25))
+            if skipped_samples > max_skip:
+                raise HTTPException(
+                    422,
+                    f'Too many degenerate repetition windows skipped ({skipped_samples / RATE:.2f}s)',
+                )
+
         for start, end, samples in chunks(pcm, total):
             if should_presplit(state['limit_seen'], start, end):
                 parts = pre_split_window(samples, start, end)
@@ -227,6 +248,8 @@ def convert(source, form):
                     part_end,
                     run_window,
                     deadline=deadline,
+                    allow_drop_repetition=True,
+                    on_skip=on_skip,
                 )
                 for piece_start, piece_end, result in pieces:
                     text = result['transcription'].strip()
@@ -254,7 +277,8 @@ def convert(source, form):
     finally:
         print(
             f'ASR request summary: status={status} elapsed={time.monotonic() - request_started:.2f}s '
-            f'windows={stats["windows"]} ok={stats["ok"]} abnormal={stats["abnormal"]} presplit={stats["presplit"]}',
+            f'windows={stats["windows"]} ok={stats["ok"]} abnormal={stats["abnormal"]} '
+            f'presplit={stats["presplit"]} skipped={stats["skipped"]}',
             flush=True,
         )
 

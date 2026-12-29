@@ -14,7 +14,7 @@ from audio import RATE
 # 30s -> 15s -> 7.5s -> 3.75s (default chunks() max window is 30s)
 MAX_BISECT_DEPTH = 3
 MIN_BISECT_SAMPLES = RATE
-REQUEST_BUDGET_SECONDS = float(os.getenv('ASR_REQUEST_BUDGET_SECONDS', '280'))
+REQUEST_BUDGET_SECONDS = float(os.getenv('ASR_REQUEST_BUDGET_SECONDS', '600'))
 REPETITION_MIN_REPEATS = 8
 REPETITION_MIN_TOKENS = 24
 REPETITION_MAX_GRAM = 16
@@ -130,6 +130,8 @@ def transcribe_adaptive(
     deadline=None,
     max_depth=MAX_BISECT_DEPTH,
     min_samples=MIN_BISECT_SAMPLES,
+    allow_drop_repetition=False,
+    on_skip=None,
 ):
     """Return [(start, end, parsed_result), ...] with absolute sample ranges.
 
@@ -154,17 +156,20 @@ def transcribe_adaptive(
             raise RuntimeError(f'Unknown generation failure reason: {reason}')
         can_split = depth < max_depth and e - s >= min_samples * 2 and len(chunk) >= 2
         if not can_split:
-            if reason == 'limit':
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise HTTPException(
-                        408,
-                        f'Transcription time budget exceeded (window {s / RATE:.2f}-{e / RATE:.2f}s)',
-                    )
-                result, reason = generate_window(chunk, s, e, hard=True)
-                if reason is None:
-                    return [(s, e, result)]
-                if reason not in ('limit', 'repetition'):
-                    raise RuntimeError(f'Unknown generation failure reason: {reason}')
+            if deadline is not None and time.monotonic() >= deadline:
+                raise HTTPException(
+                    408,
+                    f'Transcription time budget exceeded (window {s / RATE:.2f}-{e / RATE:.2f}s)',
+                )
+            result, reason = generate_window(chunk, s, e, hard=True)
+            if reason is None:
+                return [(s, e, result)]
+            if reason not in ('limit', 'repetition'):
+                raise RuntimeError(f'Unknown generation failure reason: {reason}')
+            if reason == 'repetition' and allow_drop_repetition:
+                if on_skip is not None:
+                    on_skip(s, e, reason)
+                return []
             raise _window_reason_error(reason, s, e)
         mid_rel = len(chunk) // 2
         mid = s + mid_rel

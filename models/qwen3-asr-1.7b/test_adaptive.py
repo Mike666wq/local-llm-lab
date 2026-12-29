@@ -1,4 +1,4 @@
-import time
+﻿import time
 
 from fastapi import HTTPException
 
@@ -298,6 +298,53 @@ def test_presplit_and_long_window_continuous_abnormal():
         assert a[1] == b[0], (a, b)
 
 
+def test_repetition_hard_retry_recovers():
+    start = 600 * RATE
+    end = start + 30 * RATE
+    bad_s = start + int(3.75 * RATE)
+    bad_e = bad_s + int(3.75 * RATE)
+    calls = []
+
+    def gen(chunk, s, e, hard=False):
+        calls.append((len(chunk), s, e, hard))
+        if s == bad_s and e == bad_e:
+            return ({'transcription': 'recovered', 'language': 'zh'}, None) if hard else (None, 'repetition')
+        if s <= bad_s and e >= bad_e:
+            return None, 'repetition'
+        return {'transcription': 'ok', 'language': 'zh'}, None
+
+    pieces = transcribe_adaptive(make_samples(start, end), start, end, gen)
+    assert any(p[0] == bad_s and p[1] == bad_e and p[2]['transcription'] == 'recovered' for p in pieces)
+    assert any(c[1] == bad_s and c[2] == bad_e and c[3] is True for c in calls)
+
+
+def test_repetition_drop_when_allowed():
+    start = 600 * RATE
+    end = start + 30 * RATE
+    q = int(3.75 * RATE)
+    bad_s = start + 2 * q
+    bad_e = bad_s + q
+    skipped = []
+
+    def gen(chunk, s, e, hard=False):
+        if s <= bad_s and e >= bad_e:
+            return None, 'repetition'
+        return {'transcription': f'seg-{s}', 'language': 'zh'}, None
+
+    pieces = transcribe_adaptive(
+        make_samples(start, end),
+        start,
+        end,
+        gen,
+        allow_drop_repetition=True,
+        on_skip=lambda s, e, r: skipped.append((s, e, r)),
+    )
+    assert skipped == [(bad_s, bad_e, 'repetition')]
+    assert sum(p[1] - p[0] for p in pieces) == (end - start) - q
+    assert not any(p[0] == bad_s and p[1] == bad_e for p in pieces)
+    assert pieces[0][0] == start and pieces[-1][1] == end
+
+
 if __name__ == '__main__':
     for test in (
         test_normal,
@@ -310,6 +357,8 @@ if __name__ == '__main__':
         test_unknown_reason_and_detector,
         test_early_repetition_and_soft_cap,
         test_presplit_and_long_window_continuous_abnormal,
+        test_repetition_hard_retry_recovers,
+        test_repetition_drop_when_allowed,
     ):
         test()
         print('PASS', test.__name__)
